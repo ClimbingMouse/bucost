@@ -5,7 +5,7 @@ function money(input:string) {
   const [whole,part='']=v.split('.')
   return Number(whole)*100+Number(part.padEnd(2,'0'))
 }
-const version='P0.3'
+const version='P0.4'
 function inspectPayment(raw:string) {
   const fail=(reason:string)=>({cents:0,reason})
   let text=raw.normalize('NFKC').replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g,'')
@@ -132,11 +132,41 @@ async function menu(){
     }
   }
 }
+// Two independent shortcut invocations. No Alert or WebView in either one.
+function background(input:string){
+  if(input.startsWith('Q:')){
+    const {cents,reason}=inspectPayment(input.slice(2,10002))
+    if(!cents) return '请取消 · '+reason
+    return '确认测试支出 ¥'+amount(cents)+'？'
+  }
+  // Only accept the exact preview passed by the shortcut after iOS confirmation.
+  const match=/^SAVE:确认测试支出 ¥(\d{1,7}\.\d{2})？$/.exec(input)
+  const cents=match?money(match[1]):0
+  if(!cents) return '确认内容无效，未写入'
+  if(!fm.fileExists(dir)) fm.createDirectory(dir,true)
+  const {rows,bad}=load()
+  if(bad) return '账本有异常文件，请前台检查，未写入'
+  const now=Date.now()
+  const last=rows.find(e=>e.cents===cents && Math.abs(now-e.at)<60000)
+  if(last) return '一分钟内已有同额记录 '+short(last)+'，未重复写入'
+  const e:Entry={id:UUID.string(),at:now,cents,source:'指令'}
+  save(e)
+  const check=load()
+  if(!check.rows.some(r=>r.id===e.id)) throw Error('未找到记录')
+  return '已读回 ¥'+amount(cents)+' · '+short(e)+' · 共 '+check.rows.length+' 笔'
+}
 async function runP0(){
   let step='本地目录'
   try{
-    if(!fm.fileExists(dir)) fm.createDirectory(dir,true)
     const arg=args.shortcutParameter
+    if(typeof arg==='string' && (arg.startsWith('Q:')||arg.startsWith('SAVE:'))){
+      let result:string
+      try { result=background(arg) }
+      catch { result='P0.4 执行中断，请在前台核对账本后再试' }
+      Script.setShortcutOutput(result)
+      return
+    }
+    if(!fm.fileExists(dir)) fm.createDirectory(dir,true)
     if(arg==null || arg==='' || arg==='HOME'){
       step='桌面菜单或文件操作'
       await menu()

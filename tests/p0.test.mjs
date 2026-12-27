@@ -36,6 +36,31 @@ function harness(){
   }
   return {files,run,notes,pages,fm}
 }
+test('native confirmation preview never writes or invokes host UI; confirmed save is visible from home',async()=>{
+ const {run,notes,pages,files}=harness()
+ const preview=await run('Q:支付成功\n₴ ·28.50\nPRIVATE',[])
+ assert.equal(preview,'确认测试支出 ¥28.50？')
+ assert.equal(files.size,0)
+ const result=await run('SAVE:'+preview,[])
+ assert.match(result,/已读回 ¥28.50/)
+ assert.match(await run('SAVE:'+preview,[]),/未重复写入/)
+ assert.equal(files.size,1)
+ assert.ok(![...files.values()][0].includes('PRIVATE'))
+ assert.equal(notes.length+pages.length,0)
+ await run('HOME',[0,-1])
+ assert.ok(pages[0].includes(result.split(' · ')[1]))
+})
+test('background rejects OCR errors, malformed confirmation and failed write without UI',async()=>{
+ const {run,notes,pages,files,fm}=harness()
+ const err=await run('Q:支付失败 ¥28.50',[])
+ assert.match(err,/请取消/)
+ for(const s of [err,'28.50','确认测试支出 ¥0.00？','确认测试支出 ¥28.50？\n实付 1']){
+   assert.match(await run('SAVE:'+s,[]),/未写入/)
+ }
+ fm.writeString=()=>{}
+ assert.match(await run('SAVE:'+await run('Q:支付成功 ¥28.50',[]),[]),/中断/)
+ assert.equal(files.size+notes.length+pages.length,0)
+})
 test('amount rules reject ambiguity, failed payments and malformed input',()=>{
  assert.equal(money('0.01'),1)
  assert.equal(candidate('支付成功\n￥ 28.50\n商户'),2850)
