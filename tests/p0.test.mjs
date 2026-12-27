@@ -41,6 +41,15 @@ test('amount rules reject ambiguity, failed payments and malformed input',()=>{
  assert.equal(candidate('实付金额：9.9'),990)
  for(const text of ['支付失败 ¥9.99','原价 ¥30 实付 ¥20','退款 ¥2','支付成功\n12:00','¥1,250.00','￥0.001','订单 123456']) assert.equal(candidate(text),0,text)
 })
+test('screenshot with garbled currency after success label prefills only the adjacent amount',async()=>{
+ const ocr='09:51\n18 minutes ago\n11 lines (6 loc) · 128 Bytes\nPreview\nCode\nBlame\n•支付成功\n₴ ·28.50\n布记面包店\n微信支付'
+ const {run,files}=harness()
+ assert.match(await run('P0:'+ocr,[0]),/已读回 ¥28\.50/)
+ assert.equal(JSON.parse([...files.values()][0]).cents,2850)
+ const candidate=runInNewContext(src.split('const fm =')[0]+';candidate')
+ assert.equal(candidate('付款成功\r\n￥ • 28.50 元'),2850)
+ for(const s of [ocr+'\n原价 ¥30',ocr+'\n退款','₴ ·28.50','支付成功\n₴ ·09:51','支付成功\n₴ ·28.500','支付成功\n订单 28.50','支付成功\n₴ ·28.50%']) assert.equal(candidate(s),0,s)
+})
 test('two entry points share storage after reload, export and compare, no OCR saved',async()=>{
  const {run,pages,notes,files}=harness()
  await run('HOME',[1,0,0,-1])

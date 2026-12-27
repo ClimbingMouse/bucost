@@ -8,6 +8,8 @@ function money(input:string) {
 function candidate(text:string) {
   if(/退款|失败|待支付|待付款|取消|未支付|收款|收入|转账|红包|余额不足/.test(text)) return 0
   const values=new Set<number>()
+  // 截图 OCR 可能把 ¥ 识别成 ₴ 加圆点。仅修正成功提示紧邻的独立金额行。
+  text=text.replace(/((?:支付|付款)成功[ \t:：]*\r?\n[ \t]*)[₴¥￥]?[ \t]*[·•∙⋅・][ \t]*(?=\d{1,7}\.\d{2}[ \t]*元?[ \t]*\r?$)/gm,'$1¥')
   for(const m of text.matchAll(/(?:实付(?:金额)?|实际支付|支付金额|付款金额|支付成功|付款成功|[¥￥])[\s:：]*[¥￥]?\s*(\d+(?:\.\d+)?)(?![\d.,，:：年月日%])/g)){
     const n=money(m[1])
     if(!n) return 0
@@ -99,7 +101,7 @@ ${list||'<div>还没有测试记录</div>'}
 async function menu(){
   while(true){
     const {rows,bad}=load()
-    const action=await choose('布记 · P0.1',rows.length+' 笔 · 异常 '+bad+' 份 · 仅用模拟数据',['查看本机账本','模拟记一笔 ¥12.34','导出测试副本','只读核对副本'])
+    const action=await choose('布记 · P0.2',rows.length+' 笔 · 异常 '+bad+' 份 · 仅用模拟数据',['查看本机账本','模拟记一笔 ¥12.34','导出测试副本','只读核对副本'])
     if(action<0) return
     if(action===0) await home()
     if(action===1) await record('',true)
