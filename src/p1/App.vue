@@ -1,9 +1,47 @@
 <script setup lang="ts">
 import {computed,ref,watch} from 'vue'
-import {reply,dispatch,pending} from './bridge'
+import {reply,dispatch,pending,web} from './bridge'
 import {themes,accounts,kinds,cash,localDay,monthSummary,type Draft,type Row} from './model'
 import {money} from './recognition'
-const page=ref<'add'|'style'|'detail'|''>('')
+const page=ref<'add'|'style'|'detail'|'data'|''>('')
+const selected=ref('')
+const preview=ref('')
+const transferStatus=ref('')
+function openData(){
+ selected.value='';preview.value='';transferStatus.value=''
+ page.value='data'
+}
+async function transfer(file?:File){
+ if(!web||pending.value)return
+ pending.value=true
+ transferStatus.value=''
+ try{
+   if(file){
+     selected.value='';preview.value=''
+     if(file.size>16000000)throw Error('文件太大')
+     selected.value=await file.text()
+   }
+   const result=await web.merge(selected.value,!file)
+   if(file){
+     preview.value=result.changes?'待合并 '+result.changes+' 项，含 '+result.voids+' 次撤销。合并后共 '+result.state.rows.length+' 笔。':'没有新增记录'
+     if(!result.changes)selected.value=''
+   }else{
+     reply.value={state:result.state,message:'已合并 '+result.changes+' 项'}
+     selected.value='';preview.value=''
+   }
+ }catch{selected.value='';preview.value='';transferStatus.value='无法合并，文件格式、编号或存储异常。未写入。'}
+ finally{pending.value=false}
+}
+async function download(){
+ if(!web)return
+ try{
+   const a=document.createElement('a')
+   a.href=URL.createObjectURL(new Blob([await web.backup()],{type:'application/json'}))
+   a.download='BuCost-Web-'+Date.now()+'.json'
+   a.click()
+   setTimeout(()=>URL.revokeObjectURL(a.href),60000)
+ }catch{transferStatus.value='导出失败，请检查存储权限'}
+}
 const today=localDay()
 const month=ref(today.slice(0,7))
 const current=ref<Row>()
@@ -38,7 +76,8 @@ watch(reply,r=>{
 </script>
 <template>
 <main v-if="state" :data-theme="state.theme">
-<nav><b>🥐 日常账本</b><small>P1.2 试用</small><span></span>
+<nav><b>🥐 日常账本</b><small v-if="!web">P1.2 试用</small><span></span>
+<button v-if="web" class="dataButton" @click="openData">数据</button>
 <button aria-label="刷新" :disabled="pending" @click="dispatch({op:'refresh'})">↻</button>
 <button class="theme" @click="page='style'">换肤</button></nav>
 <section class="paper">
@@ -71,6 +110,15 @@ watch(reply,r=>{
 <footer><button class="primary" :disabled="!!state.bad||pending" @click="openAdd">＋ 记一笔</button></footer>
 <div v-if="page" class="mask" @click.self="!pending&&(page='')">
 <article role="dialog" aria-modal="true"><button class="close" aria-label="关闭" :disabled="pending" @click="page=''">×</button>
+<template v-if="page==='data'">
+<h2>本机数据</h2>
+<p class="offline"></p>
+<p>试用版 · 仅用模拟账单。网页与 Scriptable 分开存储，需要手动合并。清除网站数据前请导出。</p>
+<label class="file">选择布记 JSON 副本<input type="file" accept=".json,application/json" :disabled="pending" @change="e=>{const el=e.target as HTMLInputElement;if(el.files?.[0])transfer(el.files[0]);el.value=''}"></label>
+<p role="status">{{transferStatus||preview}}</p>
+<button v-if="selected" class="primary" :disabled="pending" @click="transfer()">确认合并</button>
+<button :disabled="pending" @click="download">导出网页副本（明文）</button>
+</template>
 <template v-if="page==='style'"><h2>手账主题</h2><button v-for="(name,i) in themes" :key="name" :data-theme="i" class="swatch" :disabled="pending" @click="dispatch({op:'theme',value:i})">{{name}} {{i===state.theme?'✓':''}}</button></template>
 <template v-if="page==='detail'&&current"><h2>{{current.category}} · ¥{{cash(current.cents)}}</h2>
 <p>{{current.day}} · {{current.account}}</p><p>{{current.source==='shortcut'?'快捷指令':'手动记账'}} · 编号 {{current.id.slice(0,8)}}</p><p>{{current.note}}</p>

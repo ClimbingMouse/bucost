@@ -1,4 +1,11 @@
 *{box-sizing:border-box}
+nav .dataButton{font-size:14px;padding:0}
+.file{display:block;font-weight:bold;opacity:1}
+.file input{display:block;max-width:100%;margin-top:10px}
+.offline:before{content:'离线资源准备中…'}
+html[data-offline=ready] .offline:before{content:'✓ 离线资源已就绪';color:#26734d}
+html[data-offline=failed] .offline:before{content:'离线缓存失败，请联网重开'}
+@media (display-mode:standalone){main[data-theme]{padding-top:env(safe-area-inset-top)}}
 body{margin:0;background:#fff8ec;font:16px -apple-system,system-ui,sans-serif}
 [data-theme]{--ink:#503325;--paper:#fff9eb;--accent:#ffcf67;--line:#ecd6b7;--soft:#fff0cb}
 [data-theme="1"]{--ink:#244d40;--paper:#f3faf0;--accent:#a6d4a2;--line:#cbdfc7;--soft:#e1f0d7}

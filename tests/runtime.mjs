@@ -11,13 +11,13 @@ export function runtime(){
    writeString:(k,v)=>files.set(k,v),readString:k=>files.get(k),
    move:(a,b)=>{files.set(b,files.get(a));files.delete(a)}
  }
- async function run(input,WebView,Alert){
+ async function run(input,WebView,Alert,DocumentPicker){
    let out,done=false
    const Timer={schedule(ms,repeat,fn){
      const handle=setInterval(fn,ms)
      return {invalidate:()=>clearInterval(handle)}
    }}
-   const context={FileManager:{local:()=>fm},UUID:{string:randomUUID},WebView,Alert,Timer,
+   const context={FileManager:{local:()=>fm},UUID:{string:randomUUID},WebView,Alert,Timer,DocumentPicker,
     args:{shortcutParameter:input},Script:{complete(){done=true},setShortcutOutput(v){out=v}}}
    await runInNewContext('(async()=>{'+src+'})()',context)
    if(!done)throw Error('incomplete')

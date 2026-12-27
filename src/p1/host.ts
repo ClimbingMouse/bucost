@@ -6,7 +6,7 @@ const fm=FileManager.local()
 const folder=fm.joinPath(fm.documentsDirectory(),'BuCost-P1-v1')
 const path=(name:string)=>fm.joinPath(folder,name)
 const meta=()=>({v:1 as const,book:'daily' as const,id:UUID.string(),at:Date.now()})
-function read(){
+function logEntries(){
   const events:Change[]=[]
   let bad=0
   for(const name of fm.listContents(folder)){
@@ -17,7 +17,18 @@ function read(){
       events.push(e)
     }catch{bad++}
   }
+  return {events,bad}
+}
+function read(){
+  const {events,bad}=logEntries()
   return reduce(events,bad)
+}
+async function exportWeb(){
+  const {events,bad}=logEntries()
+  if(bad)return '文件异常，未导出'
+  const payload=JSON.stringify({format:'bucost-events-v1',events})
+  await DocumentPicker.exportString(payload,'BuCost-Phone-'+Date.now()+'.json')
+  return '请到网页「数据」中选择已保存的文件'
 }
 function commit(e:Change){
   if(!valid(e))throw Error()
@@ -107,7 +118,7 @@ export async function main(){
   const input=args.shortcutParameter
   try{
     if(!fm.fileExists(folder))fm.createDirectory(folder,true)
-    if(!input||input==='HOME')await launch(read,command,show)
+    if(!input||input==='HOME')await launch(read,command,show,exportWeb)
     else if(typeof input==='string'&&(input.startsWith('Q:')||input.startsWith('SAVE:')))
       Script.setShortcutOutput(shortcut(input))
     else Script.setShortcutOutput('请使用 Q: 或 SAVE: 快捷指令')

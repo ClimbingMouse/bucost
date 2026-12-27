@@ -1,4 +1,17 @@
-# 布记 · BuCost P1.2
+# 布记 · BuCost P1.3
+
+## 方案 B · 主屏幕账本
+
+1. 通过 Safari 打开 [布记网页版](https://climbingmouse.github.io/bucost/)，共享 → 添加到主屏幕，启用「作为网页 App 打开」。先从桌面图标启动再录入，避免混用不同存储空间。
+2. 首次联网进入「数据」，等到「离线资源已就绪」。主屏幕里的手动记账、撤销、换肤和查看均使用本地 IndexedDB。删除应用或清除网站数据可能丢失记录，先导出副本。只使用模拟数据。
+3. 操作按钮继续使用 Scriptable。将 BuCost-P1 更新至本仓库的 [脚本](./BuCost-P1.js)，保留 P1 的 Q: 和 SAVE: 绑定。打开脚本点「导出到网页版（明文）」，存入「我的 iPhone」。在桌面布记的「数据」里选该文件，预览后确认合并。导出包含新增、撤销和主题记录。
+4. 这是 Scriptable 到网页的手动传递。相同记录按编号去重。网页新增和撤销不回写 Scriptable。网页导出的 JSON 同样能用于网页账本合并。副本不加密，仅选自己导出的文件。P0 JSON 和咔皮 Excel 不适用。
+
+网站只提供静态程序，不包含账本服务、外部统计或登录。请勿将副本提交到仓库。不要在同一 GitHub Pages 域名下运行不受信任的项目。此版本未连接自动同步服务。
+
+构建命令 npm run build。仅发布 docs 文件夹。npm run test:web 使用 WebKit 和 Edge 验证离线重开及文件合并。tools/icons.mjs 可从应用内 SVG 重新生成桌面图标。
+
+## Scriptable 原有入口
 
 更新时只替换 [BuCost-P1.js](./BuCost-P1.js) 全文，原 P1 目录与快捷指令不变。直接在 Scriptable 中运行，应先看到「布记 P1.2 · 日常账本」原生菜单。
 

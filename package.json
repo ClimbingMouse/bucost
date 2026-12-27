@@ -3,7 +3,8 @@
   "private": true,
   "scripts": {
     "build:p0": "tsc && node tools/build.mjs",
-    "build": "tsc -p tsconfig.host.json && vue-tsc -p tsconfig.ui.json && node tools/p1.mjs",
+    "build": "tsc -p tsconfig.host.json && vue-tsc -p tsconfig.ui.json && node tools/p1.mjs && node tools/web.mjs",
+    "test:web": "node tests/pwa.mjs",
     "test": "npm run build && node --test tests/p0.test.mjs && vitest run tests/model.spec.ts && node --test tests/host.test.mjs",
     "test:ui": "node tests/webview.mjs"
   },
