@@ -1,0 +1,94 @@
+import {Action,Change,Reply,cash,localDay,manual,reduce,valid} from './model'
+import {inspectPayment,money} from './recognition'
+declare const PAGE:string
+const fm=FileManager.local()
+const folder=fm.joinPath(fm.documentsDirectory(),'BuCost-P1-v1')
+const path=(name:string)=>fm.joinPath(folder,name)
+const meta=()=>({v:1 as const,book:'daily' as const,id:UUID.string(),at:Date.now()})
+function read(){
+  const events:Change[]=[]
+  let bad=0
+  for(const name of fm.listContents(folder)){
+    if(!name.endsWith('.json'))continue
+    try{
+      const e=JSON.parse(fm.readString(path(name)))
+      if(!valid(e)||e.id+'.json'!==name)throw Error()
+      events.push(e)
+    }catch{bad++}
+  }
+  return reduce(events,bad)
+}
+function commit(e:Change){
+  if(!valid(e))throw Error()
+  const dest=path(e.id+'.json'),tmp=path(e.id+'.pending'),s=JSON.stringify(e)
+  if(fm.fileExists(dest)||fm.fileExists(tmp))throw Error()
+  fm.writeString(tmp,s)
+  if(fm.readString(tmp)!==s)throw Error()
+  fm.move(tmp,dest)
+  if(fm.readString(dest)!==s)throw Error()
+}
+function command(a:Action):Reply{
+  const state=read()
+  if(a.op==='refresh')return {state,message:''}
+  if(state.bad)return {state,message:'检测到异常文件，已暂停写入'}
+  let e:Change
+  if(a.op==='add')e=manual(a.draft,a.amount,meta())
+  else if(a.op==='theme')e={...meta(),kind:'theme',value:a.value}
+  else if(a.op==='void' && state.rows.some(r=>r.id===a.id)) e={...meta(),kind:'void',target:a.id}
+  else throw Error()
+  commit(e)
+  return {state:read(),message:e.kind==='theme'?'已更换主题':e.kind==='void'?'已撤销':'已记入 · '+e.id.slice(0,8)}
+}
+function shortcut(arg:string){
+  if(arg.startsWith('Q:')){
+    const {cents,reason}=inspectPayment(arg.slice(2,10002))
+    return cents?'布记 P1 · 确认支出 ¥'+cash(cents)+'？':'请取消 · '+reason
+  }
+  const match=/^SAVE:布记 P1 · 确认支出 ¥(\d{1,7}\.\d{2})？$/.exec(arg)
+  const cents=match?money(match[1]):0
+  if(!cents)return '未收到 P1 确认内容，未写入'
+  const state=read()
+  if(state.bad)return '账本有异常文件，已暂停写入'
+  const now=new Date()
+  const dup=state.rows.find(r=>r.source==='shortcut'&&r.cents===cents&&Math.abs(now.getTime()-r.at)<60000)
+  if(dup)return '一分钟内已有同额快捷记录 '+dup.id.slice(0,8)+'，未重复记账'
+  const e:Change={...meta(),day:localDay(now),kind:'expense',source:'shortcut',category:'未分类',account:'待核对',note:'',cents}
+  commit(e)
+  return '已记支出 ¥'+cash(cents)+' · '+e.id.slice(0,8)
+}
+async function show(){
+  const view=new WebView()
+  await view.loadHTML(PAGE)
+  const send=async(payload:Reply)=>{
+    const encoded=JSON.stringify(JSON.stringify(payload)).replace(/\u2028/g,'\\u2028').replace(/\u2029/g,'\\u2029')
+    await view.evaluateJavaScript('window.receive(JSON.parse('+encoded+'));true')
+  }
+  await send({state:read(),message:''})
+  const closed=view.present(false).then(()=>null)
+  while(true){
+    const raw=await Promise.race([closed,view.evaluateJavaScript('window.take(completion)',true)])
+    if(raw==null)break
+    let reply:Reply
+    try{reply=command(JSON.parse(raw))}
+    catch{reply={state:read(),message:'操作未确认，请核对账本后再试'}}
+    await send(reply)
+  }
+}
+export async function main(){
+  const input=args.shortcutParameter
+  try{
+    if(!fm.fileExists(folder))fm.createDirectory(folder,true)
+    if(!input||input==='HOME')await show()
+    else if(typeof input==='string'&&(input.startsWith('Q:')||input.startsWith('SAVE:')))
+      Script.setShortcutOutput(shortcut(input))
+    else Script.setShortcutOutput('请使用 Q: 或 SAVE: 快捷指令')
+  }catch{
+    if(!input||input==='HOME'){
+      const a=new Alert()
+      a.title='布记 P1'
+      a.message='无法打开本地账本或界面通信中断。请重开核对，不要删除脚本。'
+      a.addAction('关闭')
+      await a.presentAlert()
+    }else Script.setShortcutOutput('执行中断，请打开布记核对记录')
+  }finally{Script.complete()}
+}

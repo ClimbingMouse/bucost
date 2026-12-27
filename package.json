@@ -1,12 +1,23 @@
 {
-  "name": "bucost-p0",
+  "name": "bucost",
   "private": true,
   "scripts": {
-    "build": "tsc && node tools/build.mjs",
-    "test": "npm run build && node --test tests/p0.test.mjs"
+    "build:p0": "tsc && node tools/build.mjs",
+    "build": "tsc -p tsconfig.host.json && vue-tsc -p tsconfig.ui.json && node tools/p1.mjs",
+    "test": "npm run build && node --test tests/p0.test.mjs && vitest run tests/model.spec.ts && node --test tests/host.test.mjs",
+    "test:ui": "node tests/webview.mjs"
   },
   "devDependencies": {
     "@types/scriptable-ios": "1.7.9",
-    "typescript": "5.9.3"
+    "@vitejs/plugin-vue": "6.1.2",
+    "esbuild": "0.27.7",
+    "playwright": "1.66.1",
+    "typescript": "5.9.3",
+    "vite": "7.3.8",
+    "vitest": "4.1.12",
+    "vue-tsc": "3.4.5"
+  },
+  "dependencies": {
+    "vue": "3.5.48"
   }
 }

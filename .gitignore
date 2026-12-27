@@ -6,3 +6,4 @@
 *.xlsx
 *.csv
 *.backup
+/test-output/
