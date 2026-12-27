@@ -1,0 +1,79 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {readFileSync} from 'node:fs'
+import {randomUUID} from 'node:crypto'
+import {runInNewContext} from 'node:vm'
+const src=readFileSync('BuCost.js','utf8')
+function harness(){
+  const files=new Map(), notes=[], pages=[]
+  const fm={
+    documentsDirectory:()=>'/local',joinPath:(a,b)=>a+'/'+b,
+    fileExists:p=>files.has(p),createDirectory:()=>{},
+    listContents:d=>[...files.keys()].filter(k=>k.startsWith(d+'/')).map(k=>k.split('/').pop()),
+    writeString:(p,s)=>files.set(p,s),readString:p=>files.get(p)
+  }
+  async function run(input,choices){
+    let output,done=false
+    class Alert{
+      addAction(){} addCancelAction(){} addTextField(_,v){this.v=v}
+      textFieldValue(){return this.v}
+      presentAlert(){notes.push(this.message); return choices.shift()??-1}
+    }
+    class WebView{
+      loadHTML(s){pages.push(s)}
+      evaluateJavaScript(){return true}
+      present(){}
+    }
+    const ctx={Alert,WebView,FileManager:{local:()=>fm},UUID:{string:randomUUID},
+      Script:{setShortcutOutput:s=>output=s,complete:()=>done=true},
+      DocumentPicker:{exportString:s=>files.set('copy',s),openFile:()=>'copy'},
+      args:{shortcutParameter:input},config:{runsInApp:input==='HOME'}}
+    await runInNewContext('(async()=>{'+src+'})()',ctx)
+    assert.ok(done)
+    return output
+  }
+  return {files,run,notes,pages,fm}
+}
+test('amount rules reject ambiguity, failed payments and malformed input',()=>{
+ const {money,candidate}=runInNewContext(src.split('const fm =')[0]+';({money,candidate})')
+ assert.equal(money('0.01'),1)
+ assert.equal(candidate('支付成功\n￥ 28.50\n商户'),2850)
+ assert.equal(candidate('实付金额：9.9'),990)
+ for(const text of ['支付失败 ¥9.99','原价 ¥30 实付 ¥20','退款 ¥2','支付成功\n12:00','¥1,250.00','￥0.001','订单 123456']) assert.equal(candidate(text),0,text)
+})
+test('two entry points share storage after reload, export and compare, no OCR saved',async()=>{
+ const {run,pages,notes,files}=harness()
+ await run('HOME',[1,0,0,-1])
+ const result=await run('P0:支付成功\n¥28.50\nPRIVATE',[0])
+ assert.match(result,/28.50.*共 2 笔/)
+ await run('HOME',[0,2,3,0,-1])
+ assert.ok(notes.includes('与本机一致'))
+ assert.match(pages.at(-1),/40\.84/)
+ assert.ok(pages.at(-1).includes(result.split(' · ')[1]))
+ assert.ok(![...files.values()].join('').includes('PRIVATE'))
+ files.set('copy','{}')
+ await run('HOME',[3,0,-1])
+ assert.match(notes.at(-2),/不一致/)
+})
+test('cancel and duplicate do not write, deliberate repeat allowed',async()=>{
+ const {run,files}=harness()
+ const text='P0:支付成功 ¥12.34'
+ await run(text,[-1])
+ await run('P0:待付款 ¥10',[0])
+ assert.equal(files.size,0)
+ await run(text,[0])
+ assert.match(await run(text,[0,-1]),/重复已取消/)
+ assert.equal(files.size,1)
+ await run(text,[0,0])
+ assert.equal(files.size,2)
+})
+test('readback mismatch never reports success, corrupted records isolated',async()=>{
+ const {run,fm,pages}=harness()
+ fm.writeString=(p)=>{}
+ assert.match(await run('P0:实付 1.23',[0]),/中断/)
+ const h=harness()
+ h.files.set('/local/BuCost-P0-v1/bad.json','{')
+ await h.run('HOME',[0,-1])
+ assert.match(h.pages[0],/1 份异常/)
+ assert.equal(pages.length,0)
+})

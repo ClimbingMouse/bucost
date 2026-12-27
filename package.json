@@ -1,0 +1,12 @@
+{
+  "name": "bucost-p0",
+  "private": true,
+  "scripts": {
+    "build": "tsc && node tools/build.mjs",
+    "test": "npm run build && node --test tests/p0.test.mjs"
+  },
+  "devDependencies": {
+    "@types/scriptable-ios": "1.7.9",
+    "typescript": "5.9.3"
+  }
+}
