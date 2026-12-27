@@ -1,6 +1,8 @@
 import {Action,Change,Reply,cash,localDay,manual,monthSummary,reduce,valid} from './model'
 import {inspectPayment,money} from './recognition'
+import {rules} from '../categories'
 import {launch} from './native'
+import {push,configure} from './upload'
 declare const PAGE:string
 const fm=FileManager.local()
 const folder=fm.joinPath(fm.documentsDirectory(),'BuCost-P1-v1')
@@ -53,10 +55,16 @@ function command(a:Action):Reply{
 }
 function shortcut(arg:string){
   if(arg.startsWith('Q:')){
-    const {cents,reason}=inspectPayment(arg.slice(2,10002))
-    return cents?'布记 P1 · 确认支出 ¥'+cash(cents)+'？':'请取消 · '+reason
+    const raw=arg.slice(2,10002)
+    const {cents,reason}=inspectPayment(raw)
+    if(!cents)return '请取消 · '+reason
+    const account=raw.includes('微信支付')&&!raw.includes('支付宝')?'微信':raw.includes('支付宝')&&!raw.includes('微信支付')?'支付宝':''
+    const merchant=raw.match(/(?:^|\n)\s*(?:商户(?:全称|名称)?|收款方|商家名称)[：: \t]+([^\r\n]{2,40})(?:\r?\n|$)/)?.[1]?.trim()
+    const label=merchant&&/^[\u3400-\u9fff\da-zA-Z（）()· -]+$/.test(merchant)&&!/\d{6}/.test(merchant)?merchant:''
+    const detail=account||label?' / '+(account||'待核对')+(label?' / '+label:''):''
+    return '布记 P1 · 确认支出 ¥'+cash(cents)+detail+'？'
   }
-  const match=/^SAVE:布记 P1 · 确认支出 ¥(\d{1,7}\.\d{2})？$/.exec(arg)
+  const match=/^SAVE:布记 P1 · 确认支出 ¥(\d{1,7}\.\d{2})(?: \/ (微信|支付宝|待核对)(?: \/ ([\u3400-\u9fff\da-zA-Z（）()· -]{2,40}))?)?？$/.exec(arg)
   const cents=match?money(match[1]):0
   if(!cents)return '未收到 P1 确认内容，未写入'
   const state=read()
@@ -64,7 +72,9 @@ function shortcut(arg:string){
   const now=new Date()
   const dup=state.rows.find(r=>r.source==='shortcut'&&r.cents===cents&&Math.abs(now.getTime()-r.at)<60000)
   if(dup)return '一分钟内已有同额快捷记录 '+dup.id.slice(0,8)+'，未重复记账'
-  const e:Change={...meta(),day:localDay(now),kind:'expense',source:'shortcut',category:'未分类',account:'待核对',note:'',cents}
+  const note=match?.[3]||''
+  const category=rules.find(([pattern])=>pattern.test(note))?.[1]||'未分类'
+  const e:Change={...meta(),day:localDay(now),kind:'expense',source:'shortcut',category:['餐饮','交通','购物','居家','娱乐'].includes(category)?category:category==='饮品'?'餐饮':'未分类',account:match?.[2]||'待核对',note,cents}
   commit(e)
   return '已记支出 ¥'+cash(cents)+' · '+e.id.slice(0,8)
 }
@@ -118,9 +128,15 @@ export async function main(){
   const input=args.shortcutParameter
   try{
     if(!fm.fileExists(folder))fm.createDirectory(folder,true)
-    if(!input||input==='HOME')await launch(read,command,show,exportWeb)
-    else if(typeof input==='string'&&(input.startsWith('Q:')||input.startsWith('SAVE:')))
-      Script.setShortcutOutput(shortcut(input))
+    if(!input||input==='HOME')await launch(read,command,show,exportWeb,()=>configure(()=>logEntries().events))
+    else if(typeof input==='string'&&(input.startsWith('Q:')||input.startsWith('SAVE:'))){
+      let result=shortcut(input)
+      if(result.startsWith('已记支出')){
+        try{result+=await push(logEntries().events)}
+        catch{result+=' · 仅本机，下一笔或手动重发'}
+      }
+      Script.setShortcutOutput(result)
+    }
     else Script.setShortcutOutput('请使用 Q: 或 SAVE: 快捷指令')
   }catch{
     if(!input||input==='HOME'){

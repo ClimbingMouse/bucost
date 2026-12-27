@@ -1,7 +1,11 @@
 const prefix='bucost-web:'+self.registration.scope
 const cacheName=prefix+'__CACHE__'
 const assets=__FILES__.map(f=>new URL(f,self.registration.scope).href)
-self.addEventListener('install',e=>e.waitUntil(caches.open(cacheName).then(c=>c.addAll(assets.map(url=>new Request(url,{cache:'reload'}))))))
+self.addEventListener('install',e=>e.waitUntil((async()=>{
+ const cache=await caches.open(cacheName)
+ await cache.addAll(assets.map(url=>new Request(url,{cache:'reload'})))
+ await self.skipWaiting()
+})()))
 self.addEventListener('activate',e=>e.waitUntil((async()=>{
  for(const key of await caches.keys())if(key.startsWith(prefix)&&key!==cacheName)await caches.delete(key)
  await self.clients.claim()

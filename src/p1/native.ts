@@ -61,13 +61,13 @@ async function add(command:(action:Action)=>Reply){
   }
   return command({op:'add',amount,draft:{kind,category,account,note,day}}).message
 }
-export async function launch(read:()=>State,command:(a:Action)=>Reply,show:()=>Promise<void>,exportWeb:()=>Promise<string>){
+export async function launch(read:()=>State,command:(a:Action)=>Reply,show:()=>Promise<void>,exportWeb:()=>Promise<string>,pair:()=>Promise<string>){
   let status=''
   for(;;){
     const state=read(),m=monthSummary(state.rows,month())
     const summary=state.bad?'账本含异常文件，写入已暂停':
       '本月 '+m.items.length+' 笔 · 支出 ¥'+cash(m.expense)+'\n收入 ¥'+cash(m.income)+' · 结余 ¥'+cash(m.net)
-    const action=await pick('布记 P1.3 · 日常账本',summary+(status?'\n'+status:''),['查看账本（兼容版）','记一笔','最近记录与撤销','换肤','打开交互首页','导出到网页版（明文）'])
+    const action=await pick('布记 1.0 · 快捷账本',summary+(status?'\n'+status:''),['查看账本（兼容版）','记一笔','最近记录与撤销','换肤','打开交互首页','导出到网页版（明文）','私人中转'])
     if(action<0)return
     status=''
     if(action===0)await ledger(state)
@@ -86,6 +86,7 @@ export async function launch(read:()=>State,command:(a:Action)=>Reply,show:()=>P
       if(value>=0)status=command({op:'theme',value}).message
     }
     if(action===4)await show()
+    if(action===6)status=await pair()
     if(action===5){
       try{status=await exportWeb()}catch{status='导出取消或失败'}
     }

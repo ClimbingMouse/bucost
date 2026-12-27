@@ -7,7 +7,7 @@ test('failed boot shows native status and read-only totals instead of presenting
  const messages=[]
  class Dialog{
    addAction(){} addCancelAction(){}
-   presentAlert(){if(this.title.includes('日常账本'))return 4;messages.push(this.title+' '+this.message)}
+   presentAlert(){if(this.title.includes('快捷账本'))return 4;messages.push(this.title+' '+this.message);return -1}
  }
  let presented=false
  class EmptyView{

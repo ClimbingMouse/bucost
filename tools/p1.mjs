@@ -22,4 +22,4 @@ document.getElementById('boot').textContent='布记 P1.2 · B4 正在显示账�
 </script>
 <script>${js.replaceAll('</script','<\\/script')}</script></body></html>`
 const host=await bundle({entryPoints:['src/p1/host.ts'],bundle:true,format:'iife',globalName:'BuCost',target:'safari16',write:false,charset:'utf8',define:{PAGE:JSON.stringify(html)}})
-writeFileSync('BuCost-P1.js','// BuCost P1.2 · 离线试用版 · 仅模拟数据\n'+host.outputFiles[0].text+'\nawait BuCost.main();\n')
+writeFileSync('BuCost-P1.js','// BuCost 1.0 · 操作按钮与本地账本\n'+host.outputFiles[0].text+'\nawait BuCost.main();\n')
