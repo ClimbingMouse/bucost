@@ -7,7 +7,7 @@ function money(input) {
     const [whole, part = ''] = v.split('.');
     return Number(whole) * 100 + Number(part.padEnd(2, '0'));
 }
-const version = 'P0.4';
+const version = 'P0.5';
 function inspectPayment(raw) {
     const fail = (reason) => ({ cents: 0, reason });
     let text = raw.normalize('NFKC').replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, '')
@@ -46,16 +46,17 @@ const dir = fm.joinPath(fm.documentsDirectory(), 'BuCost-P0-v1');
 const amount = (n) => (n / 100).toFixed(2);
 const short = (e) => e.id.slice(0, 8);
 function valid(e) {
-    return e && /^[\da-f-]{36}$/i.test(e.id) && Number.isSafeInteger(e.at) && e.at > 0 &&
+    return e && typeof e.id === 'string' && /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(e.id) &&
+        Number.isSafeInteger(e.at) && e.at > 0 && e.at <= 8640000000000000 &&
         Number.isSafeInteger(e.cents) && e.cents > 0 && e.cents <= 999999999 &&
         (e.source === '指令' || e.source === '自测');
 }
-function load() {
+function load(folder = dir) {
     const rows = [];
     let bad = 0;
-    for (const name of fm.listContents(dir).filter(n => n.endsWith('.json'))) {
+    for (const name of fm.listContents(folder).filter(n => n.endsWith('.json'))) {
         try {
-            const row = JSON.parse(fm.readString(fm.joinPath(dir, name)));
+            const row = JSON.parse(fm.readString(fm.joinPath(folder, name)));
             if (!valid(row) || row.id + '.json' !== name)
                 throw Error();
             rows.push(row);
@@ -66,10 +67,10 @@ function load() {
     }
     return { rows: rows.sort((a, b) => b.at - a.at), bad };
 }
-function save(e) {
+function save(e, folder = dir) {
     if (!valid(e))
         throw Error('无效记录');
-    const path = fm.joinPath(dir, e.id + '.json');
+    const path = fm.joinPath(folder, e.id + '.json');
     const data = JSON.stringify(e);
     if (!fm.fileExists(path))
         fm.writeString(path, data);
@@ -132,27 +133,89 @@ ${list || '<div>还没有测试记录</div>'}
         throw Error('页面通信失败');
     await view.present(false);
 }
+function same(a, b) {
+    const index = new Map(a.map(row => [row.id, row]));
+    return a.length === b.length && b.every(row => {
+        const orig = index.get(row.id);
+        return orig && orig.at === row.at && orig.source === row.source && orig.cents === row.cents;
+    });
+}
+function decodeBackup(raw) {
+    const data = JSON.parse(raw.replace(/^\uFEFF/, ''));
+    if (data?.format !== 'bucost-p0' || (data.schema !== undefined && data.schema !== 1) ||
+        !Array.isArray(data.rows) || data.rows.length > 10000)
+        throw Error('格式不支持');
+    const ids = new Set();
+    return data.rows.map((row) => {
+        if (!valid(row) || ids.has(row.id.toLowerCase()))
+            throw Error('记录无效或重复');
+        ids.add(row.id.toLowerCase());
+        const { id, at, cents, source } = row;
+        return { id, at, cents, source };
+    });
+}
+function drill(entries) {
+    const before = load();
+    const scratch = fm.joinPath(fm.temporaryDirectory(), 'BuCost-drill-' + UUID.string());
+    if (fm.fileExists(scratch))
+        throw Error('临时目录已存在');
+    fm.createDirectory(scratch, false);
+    try {
+        for (const row of entries)
+            save(row, scratch);
+        const restored = load(scratch);
+        if (restored.bad || !same(entries, restored.rows))
+            throw Error('恢复读回异常');
+        const after = load();
+        if (after.bad || before.bad || !same(before.rows, after.rows))
+            return '核对期间本机账本变化或存在异常，请检查后重试。';
+        const total = amount(restored.rows.reduce((s, r) => s + r.cents, 0));
+        const status = same(after.rows, restored.rows) ? '与本机逐笔一致' : '与本机不同，请检查是否选择了旧副本';
+        return '临时恢复成功 · ' + restored.rows.length + ' 笔 · ¥' + total + '\n' + status + '\n原账本未变';
+    }
+    finally {
+        fm.remove(scratch);
+    }
+}
+async function checkBackup(restore) {
+    let message;
+    try {
+        const file = await DocumentPicker.openFile();
+        if (!file)
+            return;
+        const entries = decodeBackup(fm.readString(file));
+        if (restore) {
+            message = entries.length ? drill(entries) : '副本为空，未进行恢复演练';
+        }
+        else {
+            const current = load();
+            message = !current.bad && same(current.rows, entries) ? '与本机一致' : '不一致或存在异常记录，未改动本机账本';
+        }
+    }
+    catch {
+        message = '文件不一致、读取取消或临时恢复失败。请选用布记 P0 导出的 JSON，原账本未覆盖。';
+    }
+    await choose(restore ? '恢复演练' : '只读核对', message, ['好']);
+}
 async function menu() {
     while (true) {
         const { rows, bad } = load();
-        const action = await choose('布记 · ' + version, rows.length + ' 笔 · 异常 ' + bad + ' 份 · 仅用模拟数据', ['查看本机账本', '模拟记一笔 ¥12.34', '导出测试副本', '只读核对副本']);
+        const action = await choose('布记 · ' + version, rows.length + ' 笔 · 异常 ' + bad + ' 份 · 仅用模拟数据', ['查看本机账本', '模拟记一笔 ¥12.34', '导出测试副本', '只读核对副本', '恢复演练（不覆盖）']);
         if (action < 0)
             return;
         if (action === 0)
             await home();
         if (action === 1)
             await record('', true);
-        if (action === 2)
-            await DocumentPicker.exportString(JSON.stringify({ format: 'bucost-p0', rows }), 'BuCost-P0.json');
-        if (action === 3) {
-            const file = await DocumentPicker.openFile();
-            if (!file)
+        if (action === 2) {
+            if (bad || !rows.length || rows.length > 10000) {
+                await choose('未导出', '请检查账本是否为空、含异常文件或超过一万笔。', ['好']);
                 continue;
-            const data = JSON.parse(fm.readString(file));
-            const ok = data.format === 'bucost-p0' && Array.isArray(data.rows) && data.rows.every(valid) &&
-                data.rows.length === rows.length && data.rows.every((e, i) => JSON.stringify(e) === JSON.stringify(rows[i]));
-            await choose('只读核对', ok && !bad ? '与本机一致' : '不一致或存在异常记录，未改动本机账本', ['好']);
+            }
+            await DocumentPicker.exportString(JSON.stringify({ format: 'bucost-p0', schema: 1, rows }), 'BuCost-P0-' + Date.now() + '.json');
         }
+        if (action === 3 || action === 4)
+            await checkBackup(action === 4);
     }
 }
 // Two independent shortcut invocations. No Alert or WebView in either one.
@@ -194,7 +257,7 @@ async function runP0() {
                 result = background(arg);
             }
             catch {
-                result = 'P0.4 执行中断，请在前台核对账本后再试';
+                result = version + ' 执行中断，请在前台核对账本后再试';
             }
             Script.setShortcutOutput(result);
             return;

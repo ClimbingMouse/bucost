@@ -9,6 +9,11 @@ const candidate=text=>inspectPayment(text).cents
 function harness(){
   const files=new Map(), notes=[], pages=[]
   const fm={
+    temporaryDirectory:()=>'/tmp',
+    remove:d=>{
+      assert.match(d,/^\/tmp\/BuCost-drill-/)
+      for(const k of files.keys()) if(k.startsWith(d+'/')) files.delete(k)
+    },
     documentsDirectory:()=>'/local',joinPath:(a,b)=>a+'/'+b,
     fileExists:p=>files.has(p),createDirectory:()=>{},
     listContents:d=>[...files.keys()].filter(k=>k.startsWith(d+'/')).map(k=>k.split('/').pop()),
@@ -60,6 +65,49 @@ test('background rejects OCR errors, malformed confirmation and failed write wit
  fm.writeString=()=>{}
  assert.match(await run('SAVE:'+await run('Q:支付成功 ¥28.50',[]),[]),/中断/)
  assert.equal(files.size+notes.length+pages.length,0)
+})
+test('restore into empty temporary storage, read back all fields, keep active ledger unchanged',async()=>{
+ const {run,files,notes}=harness()
+ await run('HOME',[1,0,0,2,-1])
+ const original=new Map(files)
+ await run('HOME',[4,0,-1])
+ assert.match(notes.at(-2),/恢复成功 · 1 笔 · ¥12.34.*逐笔一致.*原账本未变/s)
+ assert.deepEqual(files,original)
+ const legacy=JSON.parse(files.get('copy'))
+ delete legacy.schema
+ files.set('copy',JSON.stringify(legacy))
+ await run('SAVE:确认测试支出 ¥28.50？',[])
+ const newer=new Map(files)
+ await run('HOME',[4,0,-1])
+ assert.match(notes.at(-2),/与本机不同/)
+ assert.deepEqual(files,newer)
+})
+test('invalid, duplicate and unsupported backups are rejected, partial restore cleaned up',async()=>{
+ const {run,files,notes,fm}=harness()
+ await run('SAVE:确认测试支出 ¥28.50？',[])
+ await run('HOME',[1,0,0,2,-1])
+ const raw=files.get('copy')
+ const data=JSON.parse(raw)
+ const row=data.rows[0]
+ for(const invalid of ['{',JSON.stringify({...data,schema:2}),JSON.stringify({...data,rows:[row,row]}),
+   JSON.stringify({...data,rows:[{...row,id:'../outside'}]})]){
+   files.set('copy',invalid)
+   const before=new Map(files)
+   await run('HOME',[4,0,-1])
+   assert.match(notes.at(-2),/未覆盖/)
+   assert.deepEqual(files,before)
+ }
+ files.set('copy',raw)
+ const before=new Map(files)
+ let writes=0
+ fm.writeString=(p,s)=>{
+   if(++writes===2) throw Error('out of space')
+   files.set(p,s)
+ }
+ await run('HOME',[4,0,-1])
+ assert.equal(writes,2)
+ assert.match(notes.at(-2),/未覆盖/)
+ assert.deepEqual(files,before)
 })
 test('amount rules reject ambiguity, failed payments and malformed input',()=>{
  assert.equal(money('0.01'),1)
