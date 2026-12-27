@@ -1,5 +1,6 @@
 import {Action,Change,Reply,cash,localDay,manual,monthSummary,reduce,valid} from './model'
 import {inspectPayment,money} from './recognition'
+import {launch} from './native'
 declare const PAGE:string
 const fm=FileManager.local()
 const folder=fm.joinPath(fm.documentsDirectory(),'BuCost-P1-v1')
@@ -79,30 +80,41 @@ async function show(){
     await view.evaluateJavaScript('window.receive(JSON.parse('+encoded+'));true')
   }
   stage='S7'
-  const closed=view.present(false).then(()=>null)
-  while(true){
-    stage='S8'
-    const raw=await Promise.race([closed,view.evaluateJavaScript('window.take(function(value){completion(value)})',true)])
-    if(raw==null)break
+  // Keep presentation on the main await path. Never hold a WebKit evaluation
+  // open while waiting for user input, or run evaluations concurrently.
+  let closed=false, failed=false
+  let running:Promise<void>|undefined
+  async function poll(){
+    const raw=await view.evaluateJavaScript('window.take()')
+    if(closed||!raw)return
     stage='S9'
     let reply:Reply
     try{reply=command(JSON.parse(raw))}
     catch{reply={state:read(),message:'操作未确认，请核对账本后再试'}}
     await send(reply)
   }
+  const timer=Timer.schedule(350,true,()=>{
+    if(!running&&!closed&&!failed){
+      stage='S8'
+      running=poll().catch(()=>{if(!closed)failed=true}).finally(()=>{running=undefined})
+    }
+  })
+  try{await view.present(false)}
+  finally{closed=true;timer.invalidate();await running}
+  if(failed)throw Error('UI communication failed')
 }
 export async function main(){
   const input=args.shortcutParameter
   try{
     if(!fm.fileExists(folder))fm.createDirectory(folder,true)
-    if(!input||input==='HOME')await show()
+    if(!input||input==='HOME')await launch(read,command,show)
     else if(typeof input==='string'&&(input.startsWith('Q:')||input.startsWith('SAVE:')))
       Script.setShortcutOutput(shortcut(input))
     else Script.setShortcutOutput('请使用 Q: 或 SAVE: 快捷指令')
   }catch{
     if(!input||input==='HOME'){
       const a=new Alert()
-      a.title='布记 P1.1 · '+stage
+      a.title='布记 P1.2 · '+stage
       a.message='界面未就绪，请关闭后重开。无需删除脚本。'
       try{
         const state=read()

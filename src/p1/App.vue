@@ -38,7 +38,7 @@ watch(reply,r=>{
 </script>
 <template>
 <main v-if="state" :data-theme="state.theme">
-<nav><b>🥐 日常账本</b><small>P1.1 试用</small><span></span>
+<nav><b>🥐 日常账本</b><small>P1.2 试用</small><span></span>
 <button aria-label="刷新" :disabled="pending" @click="dispatch({op:'refresh'})">↻</button>
 <button class="theme" @click="page='style'">换肤</button></nav>
 <section class="paper">

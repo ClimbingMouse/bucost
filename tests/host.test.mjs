@@ -6,8 +6,8 @@ test('failed boot shows native status and read-only totals instead of presenting
  await run('SAVE:'+await run('Q:支付成功 ¥28.50'))
  const messages=[]
  class Dialog{
-   addAction(){}
-   presentAlert(){messages.push(this.title+' '+this.message)}
+   addAction(){} addCancelAction(){}
+   presentAlert(){if(this.title.includes('日常账本'))return 4;messages.push(this.title+' '+this.message)}
  }
  let presented=false
  class EmptyView{
@@ -17,8 +17,34 @@ test('failed boot shows native status and read-only totals instead of presenting
  }
  await run('HOME',EmptyView,Dialog)
  assert.equal(presented,false)
- assert.match(messages[0],/P1\.1 · B2-15.*28\.50/s)
+ assert.match(messages[0],/P1\.2 · B2-15.*28\.50/s)
  assert.equal(files.size,1)
+})
+test('native menu adds without WebView and shares an escaped static ledger with shortcuts',async()=>{
+ const {run,files}=runtime()
+ const commands=[1,0,1,1,0,0,-1]
+ const states=[]
+ let html=''
+ class Menu{
+   addAction(){} addCancelAction(){} addTextField(){}
+   textFieldValue(i){return ['12.34','<b>早餐</b>','2026-01-10'][i]}
+   presentAlert(){states.push(this.message);return commands.shift()??-1}
+ }
+ class StaticView{
+   loadHTML(s){html=s}
+   present(){}
+ }
+ await run('SAVE:'+await run('Q:支付成功 ¥28.50'))
+ await run('HOME',StaticView,Menu)
+ assert.equal(files.size,2)
+ assert.match(html,/&lt;b&gt;早餐/)
+ assert.match(html,/28\.50/)
+ assert.doesNotMatch(html,/<script/i)
+ assert.ok(states.some(s=>s.includes('已记入')))
+ commands.push(2,0,0,-1)
+ await run('HOME',undefined,Menu)
+ assert.equal(files.size,3)
+ assert.ok(states.some(s=>s.includes('已撤销')))
 })
 test('P1 shortcut preserves P0 files, reads back and handles duplicates and corrupt files',async()=>{
  const {run,files}=runtime()

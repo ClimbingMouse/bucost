@@ -13,7 +13,11 @@ export function runtime(){
  }
  async function run(input,WebView,Alert){
    let out,done=false
-   const context={FileManager:{local:()=>fm},UUID:{string:randomUUID},WebView,Alert,
+   const Timer={schedule(ms,repeat,fn){
+     const handle=setInterval(fn,ms)
+     return {invalidate:()=>clearInterval(handle)}
+   }}
+   const context={FileManager:{local:()=>fm},UUID:{string:randomUUID},WebView,Alert,Timer,
     args:{shortcutParameter:input},Script:{complete(){done=true},setShortcutOutput(v){out=v}}}
    await runInNewContext('(async()=>{'+src+'})()',context)
    if(!done)throw Error('incomplete')

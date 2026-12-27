@@ -28,7 +28,12 @@ try{
  let task
  async function open(){
    const loaded=new Promise(r=>{ready=r})
-   task=run('HOME',View)
+   let launched=false
+   class Menu {
+     addAction(){} addCancelAction(){}
+     presentAlert(){if(launched)return -1;launched=true;return 4}
+   }
+   task=run('HOME',View,Menu)
    await Promise.race([loaded,task])
  }
  const click=text=>page.getByText(text,{exact:true}).click()
@@ -36,7 +41,7 @@ try{
  const shot=name=>page.screenshot({path:'test-output/'+name+'.png'})
  await open()
  await visible('这页还空着')
- await visible('P1.1 试用')
+ await visible('P1.2 试用')
  await click('＋ 记一笔')
  await page.getByLabel('金额').fill('12.34')
  await page.getByPlaceholder('备注（可选）').fill('早餐')
