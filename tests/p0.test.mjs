@@ -4,6 +4,8 @@ import {readFileSync} from 'node:fs'
 import {randomUUID} from 'node:crypto'
 import {runInNewContext} from 'node:vm'
 const src=readFileSync('BuCost.js','utf8')
+const {money,inspectPayment}=runInNewContext(src.split('const fm =')[0]+';({money,inspectPayment})')
+const candidate=text=>inspectPayment(text).cents
 function harness(){
   const files=new Map(), notes=[], pages=[]
   const fm={
@@ -35,7 +37,6 @@ function harness(){
   return {files,run,notes,pages,fm}
 }
 test('amount rules reject ambiguity, failed payments and malformed input',()=>{
- const {money,candidate}=runInNewContext(src.split('const fm =')[0]+';({money,candidate})')
  assert.equal(money('0.01'),1)
  assert.equal(candidate('支付成功\n￥ 28.50\n商户'),2850)
  assert.equal(candidate('实付金额：9.9'),990)
@@ -46,9 +47,20 @@ test('screenshot with garbled currency after success label prefills only the adj
  const {run,files}=harness()
  assert.match(await run('P0:'+ocr,[0]),/已读回 ¥28\.50/)
  assert.equal(JSON.parse([...files.values()][0]).cents,2850)
- const candidate=runInNewContext(src.split('const fm =')[0]+';candidate')
  assert.equal(candidate('付款成功\r\n￥ • 28.50 元'),2850)
  for(const s of [ocr+'\n原价 ¥30',ocr+'\n退款','₴ ·28.50','支付成功\n₴ ·09:51','支付成功\n₴ ·28.500','支付成功\n订单 28.50','支付成功\n₴ ·28.50%']) assert.equal(candidate(s),0,s)
+})
+test('OCR layout variations, noise and private diagnostics',async()=>{
+ for(const sample of ['•支付成功\n℈ •28.50','支付成功 ₲ ·28.50','支 付 成 功\u2028\u200e₴ ⋅２８．５０','付款成功\r\n¥28 . 50','支付成功\n₴ ·\n28.50']){
+   assert.equal(candidate('09:51\n128 Bytes\n'+sample+'\n布记面包店'),2850,sample)
+ }
+ for(const [raw,code] of [['','E1'],['支付失败','E2'],['¥0','E3'],['支付成功\n℈ •28.50\n实付 25','E4'],['PRIVATE 支付成功\n12:34','E5']]){
+   const {notes,run,files}=harness()
+   await run('P0:'+raw,[-1])
+   assert.ok(notes[0].startsWith(code))
+   assert.ok(!notes[0].includes('PRIVATE'))
+   assert.equal(files.size,0)
+ }
 })
 test('two entry points share storage after reload, export and compare, no OCR saved',async()=>{
  const {run,pages,notes,files}=harness()
