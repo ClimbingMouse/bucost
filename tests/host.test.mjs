@@ -1,6 +1,25 @@
 import {runtime} from './runtime.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
+test('failed boot shows native status and read-only totals instead of presenting an empty sheet',async()=>{
+ const {run,files}=runtime()
+ await run('SAVE:'+await run('Q:支付成功 ¥28.50'))
+ const messages=[]
+ class Dialog{
+   addAction(){}
+   presentAlert(){messages.push(this.title+' '+this.message)}
+ }
+ let presented=false
+ class EmptyView{
+   loadHTML(){}
+   evaluateJavaScript(){return 'B2-15'}
+   present(){presented=true}
+ }
+ await run('HOME',EmptyView,Dialog)
+ assert.equal(presented,false)
+ assert.match(messages[0],/P1\.1 · B2-15.*28\.50/s)
+ assert.equal(files.size,1)
+})
 test('P1 shortcut preserves P0 files, reads back and handles duplicates and corrupt files',async()=>{
  const {run,files}=runtime()
  files.set('/local/BuCost-P0-v1/test.json','P0 kept')

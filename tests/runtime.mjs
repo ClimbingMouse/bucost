@@ -11,9 +11,9 @@ export function runtime(){
    writeString:(k,v)=>files.set(k,v),readString:k=>files.get(k),
    move:(a,b)=>{files.set(b,files.get(a));files.delete(a)}
  }
- async function run(input,WebView){
+ async function run(input,WebView,Alert){
    let out,done=false
-   const context={FileManager:{local:()=>fm},UUID:{string:randomUUID},WebView,
+   const context={FileManager:{local:()=>fm},UUID:{string:randomUUID},WebView,Alert,
     args:{shortcutParameter:input},Script:{complete(){done=true},setShortcutOutput(v){out=v}}}
    await runInNewContext('(async()=>{'+src+'})()',context)
    if(!done)throw Error('incomplete')

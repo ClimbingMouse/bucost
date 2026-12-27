@@ -1,4 +1,4 @@
-import {Action,Change,Reply,cash,localDay,manual,reduce,valid} from './model'
+import {Action,Change,Reply,cash,localDay,manual,monthSummary,reduce,valid} from './model'
 import {inspectPayment,money} from './recognition'
 declare const PAGE:string
 const fm=FileManager.local()
@@ -56,18 +56,35 @@ function shortcut(arg:string){
   commit(e)
   return '已记支出 ¥'+cash(cents)+' · '+e.id.slice(0,8)
 }
+let stage='S0'
 async function show(){
+  stage='S1'
+  const snapshot=JSON.stringify({state:read(),message:''}).replace(/</g,'\\u003c')
   const view=new WebView()
-  await view.loadHTML(PAGE)
+  stage='S2'
+  // A replacement function keeps dollar signs in notes literal. Never embed notes as JS.
+  await view.loadHTML(PAGE.replace('__BUCOST_SNAPSHOT__',()=>snapshot))
+  stage='S3'
+  const status=await view.evaluateJavaScript(
+    '(()=>{const b=document.getElementById("boot");if(!b)return "S4";'+
+    'if(!b.hidden)return (b.textContent.match(/B[1-5](?:-\\d+)?/)||["S5"])[0];'+
+    'return document.querySelector("#app main footer button")&&typeof window.take==="function"&&typeof window.receive==="function"?"ready":"S6"})()'
+  )
+  if(status!=='ready'){
+    if(typeof status==='string' && /^(?:B[1-5]|S[4-6])(-\d+)?$/.test(status)) stage=status
+    throw Error('UI not ready')
+  }
   const send=async(payload:Reply)=>{
     const encoded=JSON.stringify(JSON.stringify(payload)).replace(/\u2028/g,'\\u2028').replace(/\u2029/g,'\\u2029')
     await view.evaluateJavaScript('window.receive(JSON.parse('+encoded+'));true')
   }
-  await send({state:read(),message:''})
+  stage='S7'
   const closed=view.present(false).then(()=>null)
   while(true){
-    const raw=await Promise.race([closed,view.evaluateJavaScript('window.take(completion)',true)])
+    stage='S8'
+    const raw=await Promise.race([closed,view.evaluateJavaScript('window.take(function(value){completion(value)})',true)])
     if(raw==null)break
+    stage='S9'
     let reply:Reply
     try{reply=command(JSON.parse(raw))}
     catch{reply={state:read(),message:'操作未确认，请核对账本后再试'}}
@@ -85,8 +102,13 @@ export async function main(){
   }catch{
     if(!input||input==='HOME'){
       const a=new Alert()
-      a.title='布记 P1'
-      a.message='无法打开本地账本或界面通信中断。请重开核对，不要删除脚本。'
+      a.title='布记 P1.1 · '+stage
+      a.message='界面未就绪，请关闭后重开。无需删除脚本。'
+      try{
+        const state=read()
+        const m=monthSummary(state.rows,localDay().slice(0,7))
+        if(!state.bad)a.message+='\n本月只读摘要 · '+m.items.length+' 笔\n支出 ¥'+cash(m.expense)+' · 收入 ¥'+cash(m.income)
+      }catch{}
       a.addAction('关闭')
       await a.presentAlert()
     }else Script.setShortcutOutput('执行中断，请打开布记核对记录')
